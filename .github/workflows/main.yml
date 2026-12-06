@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Клонируем usque (ядро)
-        run: git clone --depth 1 https://github.com/Nikita-ui28/burd.proxy /tmp/usque
+        run: git clone --depth 1 https://github.com/Diniboy1123/usque /tmp/usque
 
       - uses: actions/setup-go@v5
         with:
