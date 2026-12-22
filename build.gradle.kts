@@ -7,6 +7,7 @@ plugins {
 subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<com.android.build.gradle.LibraryExtension> {
+            compileSdk = 36
             ndkVersion = "26.1.10909125"
         }
     }
