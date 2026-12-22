@@ -1,62 +1,37 @@
-# WARP Proxy (Android, без VpnService)
+# Burd Proxy (Android)
 
-Локальный SOCKS5 (и опционально HTTP CONNECT) прокси на `127.0.0.1` поверх Cloudflare WARP MASQUE.
-Не использует `VpnService`/TUN, не просит права VPN — работает параллельно с любым системным VPN.
+Android VPN client powered by AmneziaWG 3.1. It imports a standard AmneziaWG
+`.conf` file, stores it encrypted with Android Keystore, and runs the tunnel
+through Android's `VpnService`. The app no longer uses Cloudflare WARP MASQUE
+or usque.
 
-## Важно: почему ядро не на Rust
+## Build
 
-Референсный проект **usque** (Diniboy1123/usque) написан на **Go**, а не на Rust. Готовой Rust-реализации
-MASQUE CONNECT-IP для WARP нет. Поэтому ядро здесь — сам usque, собранный под Android
-и запускаемый как дочерний процесс (`libusque.so` в `jniLibs`). JNI/FFI-мост не нужен: Kotlin управляет ядром
-через `ProcessBuilder`. Это самый короткий путь к рабочему результату.
+Clone this repository with its AWG backend and native-tool submodules:
 
-## Структура
-
-```
-warp-proxy/
-├── .github/workflows/build.yml     # CI: собирает usque (Go+NDK) и APK
-├── settings.gradle.kts, build.gradle.kts, gradle.properties
-└── app/
-    ├── build.gradle.kts            # minSdk 26, Compose, security-crypto
-    └── src/main/
-        ├── AndroidManifest.xml     # INTERNET, FOREGROUND_SERVICE, POST_NOTIFICATIONS
-        ├── jniLibs/<abi>/libusque.so   # кладёт CI (в репозитории его нет)
-        ├── res/values/themes.xml
-        └── java/dev/school/warpproxy/
-            ├── MainActivity.kt     # Compose: главный экран + экран настроек
-            ├── ProxyService.kt     # Foreground Service (dataSync), уведомление, пинг
-            ├── UsqueEngine.kt      # регистрация WARP, запуск/остановка usque
-            ├── Settings.kt         # настройки + хранилище ключей (Keystore)
-            └── Probe.kt            # замер задержки через SOCKS5 CONNECT
+```sh
+git clone --recurse-submodules https://github.com/Nikita-ui28/burd.proxy.git
+cd burd.proxy
+gradle :app:assembleDebug
 ```
 
-## Как получить APK
+The GitHub Actions workflow builds the same debug APK and publishes it as the
+`awg-vpn-debug-apk` artifact.
 
-**Вариант 1 (проще всего, ничего не ставить):** залей папку в свой репозиторий на GitHub →
-вкладка *Actions* → *build-apk* → скачай артефакт `warp-proxy-debug-apk`. Debug-APK подписан автоматически, ставится сразу.
+Pushing a version tag such as `v2.0` also creates a GitHub Release and attaches
+the ready-to-install APK to it.
 
-**Вариант 2 (локально):** собери usque под `android/arm64` (cgo + Android NDK, см. `build.yml`), положи результат в
-`app/src/main/jniLibs/arm64-v8a/libusque.so`, затем `gradle :app:assembleDebug`.
+## Use
 
-## Как это работает
+1. Export an AmneziaWG 3.1 client configuration (`.conf`) from your VPN server.
+2. Import it in the app and approve Android's VPN permission prompt.
+3. Tap **Подключить** to start the tunnel; use **Остановить VPN** or the
+   persistent notification to stop it.
 
-1. Первый «Старт»: `libusque.so register` создаёт бесплатный аккаунт Consumer WARP; `config.json` (приватный ключ)
-   сразу шифруется (`EncryptedFile`, ключ в Android Keystore) и удаляется с диска.
-2. Каждый старт: конфиг расшифровывается во временный файл, подставляется Endpoint, запускается
-   `usque socks -b 127.0.0.1 -p 1080 ...`; при остановке файл удаляется.
-3. `ProxyService` — foreground-сервис с постоянным уведомлением; раз в 10 с замеряет задержку
-   (SOCKS5 CONNECT на 1.1.1.1:443 через прокси).
+The imported configuration contains private keys and is stored encrypted.
+It is not written to the app's files in plaintext.
 
-Использование: в браузере/приложении укажи SOCKS5 `127.0.0.1:1080`
-(в Firefox включи «Proxy DNS when using SOCKS v5», чтобы DNS шёл через туннель).
-
-## Что НЕ проверено и чего нет
-
-- **Код не компилировался** — в среде, где он писался, нет Android SDK/NDK. Возможны мелкие ошибки сборки.
-- **Имена флагов usque** (`--sni-address`, `--connect-port`, `-u`, `-w`, `-c`) и поля `config.json`
-  (`endpoint_v4`/`endpoint_v6`) нужно сверить с `usque socks --help` и вашей версией — они собраны в одном
-  месте, `UsqueEngine.start()`.
-- **Не реализовано** (usque этого не умеет, потребуется отдельная работа): правила DIRECT/PROXY/REJECT
-  по доменам, выбор Cubic/BBRv2, ввод WARP+ ключа, DoH/DoT-резолвер (DNS у usque настраивается его флагом `-d`).
-  Для правил «.ru напрямую» самый простой путь — PAC-файл или настройки маршрутизации в самом приложении-клиенте.
-- Только архитектуры ARM (arm64-v8a, armeabi-v7a).
+The AWG Android backend is included as a pinned submodule from
+[amnezia-vpn/amneziawg-android](https://github.com/amnezia-vpn/amneziawg-android);
+its tunnel module builds the AWG 3.1.5 userspace engine and configuration
+parser for Android.

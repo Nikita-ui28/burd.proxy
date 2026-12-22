@@ -3,19 +3,16 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Клонируем usque (ядро)
-        run: git clone --depth 1 https://github.com/Diniboy1123/usque /tmp/usque
-
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: /tmp/usque/go.mod
-          cache: false
+          submodules: recursive
 
       - uses: actions/setup-java@v5
         with:
@@ -24,23 +21,34 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: "8.13"
 
-      - name: Собираем usque под Android
-        run: |
-          NDK_BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          OUT="$GITHUB_WORKSPACE/app/src/main/jniLibs"
-          mkdir -p "$OUT/arm64-v8a" "$OUT/armeabi-v7a"
-          cd /tmp/usque
-          CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="$NDK_BIN/aarch64-linux-android26-clang" \
-            go build -ldflags="-s -w" -o "$OUT/arm64-v8a/libusque.so" .
-          CGO_ENABLED=1 GOOS=android GOARCH=arm GOARM=7 CC="$NDK_BIN/armv7a-linux-androideabi26-clang" \
-            go build -ldflags="-s -w" -o "$OUT/armeabi-v7a/libusque.so" .
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "ndk;26.1.10909125 cmake;3.22.1"
 
       - name: Собираем APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
-          name: warp-proxy-debug-apk
+          name: awg-vpn-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "APK not found" >&2
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK" \
+              --title "Burd Proxy $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
